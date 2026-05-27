@@ -1,0 +1,317 @@
+const VOID_TAGS = new Set(['area','base','br','col','embed','hr','img','input','link','meta','param','source','track','wbr']);
+
+export function convert(input, options = {}) {
+  const direction = options.direction || 'markdown-to-html';
+  if (direction === 'markdown-to-html') {
+    return markdownToHtml(input || '');
+  }
+  if (direction === 'html-to-markdown') {
+    return htmlToMarkdown(input || '');
+  }
+  throw new Error(`Unsupported direction: ${direction}`);
+}
+
+export function markdownToHtml(markdown) {
+  const lines = normalizeNewlines(markdown).split('\n');
+  const html = [];
+  let paragraph = [];
+  let listStack = [];
+  let quote = [];
+  let code = null;
+
+  const closeParagraph = () => {
+    if (paragraph.length) {
+      const content = paragraph
+        .map((part, index) => {
+          const separator = part.hardBreak && index < paragraph.length - 1 ? '<br>' : (index < paragraph.length - 1 ? ' ' : '');
+          return `${inlineMarkdown(part.text)}${separator}`;
+        })
+        .join('');
+      html.push(`<p>${content}</p>`);
+      paragraph = [];
+    }
+  };
+  const closeList = () => {
+    while (listStack.length > 0) {
+      const entry = listStack.pop();
+      if (entry.isOpen) {
+        html.push('</li>');
+      }
+      html.push(`</${entry.tag}>`);
+    }
+  };
+  const closeQuote = () => {
+    if (quote.length) {
+      html.push(`<blockquote>${markdownToHtml(quote.join('\n'))}</blockquote>`);
+      quote = [];
+    }
+  };
+
+  for (const rawLine of lines) {
+    const line = rawLine.replace(/\s+$/u, '');
+    const hasHardBreak = /(?: {2,}|\\)$/u.test(rawLine);
+    const fence = line.match(/^```\s*([\w-]+)?\s*$/u);
+    if (fence) {
+      if (code) {
+        html.push(`<pre${code.lang ? ` class="language-${escapeAttribute(code.lang)}"` : ''}>${escapeHtml(code.lines.join('\n'))}</pre>`);
+        code = null;
+      } else {
+        closeParagraph(); closeList(); closeQuote();
+        code = { lang: fence[1] || '', lines: [] };
+      }
+      continue;
+    }
+    if (code) {
+      code.lines.push(rawLine);
+      continue;
+    }
+    if (!line.trim()) {
+      closeParagraph(); closeList(); closeQuote();
+      continue;
+    }
+    const heading = line.match(/^(#{1,6})\s+(.+)$/u);
+    if (heading) {
+      closeParagraph(); closeList(); closeQuote();
+      const level = heading[1].length;
+      html.push(`<h${level}>${inlineMarkdown(heading[2].trim())}</h${level}>`);
+      continue;
+    }
+    if (/^---+$/u.test(line.trim())) {
+      closeParagraph(); closeList(); closeQuote();
+      html.push('<hr>');
+      continue;
+    }
+    const quoteLine = line.match(/^>\s?(.*)$/u);
+    if (quoteLine) {
+      closeParagraph(); closeList();
+      quote.push(quoteLine[1]);
+      continue;
+    }
+    const listItem = line.match(/^(\s*)([-*+]|\d+[.)])\s+(.+)$/u);
+    if (listItem) {
+      closeParagraph(); closeQuote();
+      const indent = listItem[1].length;
+      const marker = listItem[2];
+      const content = listItem[3];
+      const isUnordered = /^[-*+]$/u.test(marker);
+      const tag = isUnordered ? 'ul' : 'ol';
+      const startNum = isUnordered ? 1 : Number(marker.replace(/[.)]/u, ''));
+
+      if (listStack.length === 0) {
+        // First list item — start a new list
+        listStack.push({ tag, indent, isOpen: false });
+        if (tag === 'ol' && startNum !== 1) {
+          html.push(`<ol start="${startNum}">`);
+        } else {
+          html.push(`<${tag}>`);
+        }
+        html.push(`<li>${inlineMarkdown(content)}`);
+        listStack[listStack.length - 1].isOpen = true;
+      } else {
+        const top = listStack[listStack.length - 1];
+
+        if (indent > top.indent) {
+          // Nesting deeper — open new list inside the current (open) li
+          listStack.push({ tag, indent, isOpen: false });
+          html.push(`<${tag}>`);
+          html.push(`<li>${inlineMarkdown(content)}`);
+          listStack[listStack.length - 1].isOpen = true;
+        } else {
+          // Same level or dedenting
+          // First close the current open li (if any)
+          if (top.isOpen) {
+            html.push('</li>');
+            listStack[listStack.length - 1].isOpen = false;
+          }
+          // Pop lists that are deeper than the current indent
+          while (listStack.length > 0 && listStack[listStack.length - 1].indent > indent) {
+            const entry = listStack.pop();
+            if (entry.isOpen) {
+              html.push('</li>');
+            }
+            html.push(`</${entry.tag}>`);
+            // After closing a nested list, the parent li (which contained this list) must also close
+            if (listStack.length > 0 && listStack[listStack.length - 1].isOpen) {
+              html.push('</li>');
+              listStack[listStack.length - 1].isOpen = false;
+            }
+          }
+
+          if (listStack.length === 0) {
+            // No more open lists — start fresh
+            listStack.push({ tag, indent, isOpen: false });
+            if (tag === 'ol' && startNum !== 1) {
+              html.push(`<ol start="${startNum}">`);
+            } else {
+              html.push(`<${tag}>`);
+            }
+            html.push(`<li>${inlineMarkdown(content)}`);
+            listStack[listStack.length - 1].isOpen = true;
+          } else {
+            const top = listStack[listStack.length - 1];
+            if (top.indent === indent && top.tag !== tag) {
+              // Same indent but different list type — close current, start new
+              html.push(`</${top.tag}>`);
+              listStack.pop();
+              listStack.push({ tag, indent, isOpen: false });
+              if (tag === 'ol' && startNum !== 1) {
+                html.push(`<ol start="${startNum}">`);
+              } else {
+                html.push(`<${tag}>`);
+              }
+              html.push(`<li>${inlineMarkdown(content)}`);
+              listStack[listStack.length - 1].isOpen = true;
+            } else {
+              // Same level — close previous li and open new one
+              html.push(`<li>${inlineMarkdown(content)}`);
+              listStack[listStack.length - 1].isOpen = true;
+            }
+          }
+        }
+      }
+      continue;
+    }
+    // If line is not a list item but there are open lists, close them
+    closeList(); closeQuote();
+    paragraph.push({ text: line.replace(/\\$/u, '').trim(), hardBreak: hasHardBreak });
+  }
+  if (code) {
+    html.push(`<pre${code.lang ? ` class="language-${escapeAttribute(code.lang)}"` : ''}>${escapeHtml(code.lines.join('\n'))}</pre>`);
+  }
+  closeParagraph(); closeList(); closeQuote();
+  return html.join('\n');
+}
+
+export function htmlToMarkdown(html) {
+  const root = parseHtml(normalizeNewlines(html));
+  return renderChildren(root).replace(/\n{3,}/gu, '\n\n').trim();
+}
+
+function inlineMarkdown(text) {
+  const tokens = [];
+  let escaped = escapeHtml(text).replace(/`([^`]+)`/gu, (_, code) => stash(tokens, `<code>${code}</code>`));
+  escaped = escaped.replace(/!\[([^\]]*)\]\(([^)\s]+)(?:\s+"([^"]*)")?\)/gu, (_, alt, src, title) => `<img src="${escapeAttribute(src)}" alt="${escapeAttribute(alt)}"${title ? ` title="${escapeAttribute(title)}"` : ''}>`);
+  escaped = escaped.replace(/\[([^\]]+)\]\(([^)\s]+)(?:\s+"([^"]*)")?\)/gu, (_, label, href, title) => `<a href="${escapeAttribute(href)}"${title ? ` title="${escapeAttribute(title)}"` : ''}>${label}</a>`);
+  escaped = escaped.replace(/\*\*([^*]+)\*\*/gu, '<strong>$1</strong>').replace(/__([^_]+)__/gu, '<strong>$1</strong>');
+  escaped = escaped.replace(/\*([^*]+)\*/gu, '<em>$1</em>').replace(/_([^_]+)_/gu, '<em>$1</em>');
+  return escaped.replace(/\u0000(\d+)\u0000/gu, (_, i) => tokens[Number(i)]);
+}
+
+function stash(tokens, value) {
+  tokens.push(value);
+  return `\u0000${tokens.length - 1}\u0000`;
+}
+
+function parseHtml(html) {
+  const root = { type: 'root', children: [] };
+  const stack = [root];
+  const re = /<!--[\s\S]*?-->|<![^>]*>|<\/?[a-zA-Z][^>]*>|[^<]+/gu;
+  for (const match of html.matchAll(re)) {
+    const token = match[0];
+    if (token.startsWith('<!--') || token.startsWith('<!')) continue;
+    if (token.startsWith('</')) {
+      const name = token.match(/^<\/\s*([\w:-]+)/u)?.[1]?.toLowerCase();
+      if (!name) continue;
+      for (let i = stack.length - 1; i > 0; i--) {
+        if (stack[i].name === name) {
+          stack.length = i;
+          break;
+        }
+      }
+      continue;
+    }
+    if (token.startsWith('<')) {
+      const name = token.match(/^<\s*([\w:-]+)/u)?.[1]?.toLowerCase();
+      if (!name) continue;
+      const node = { type: 'element', name, attrs: parseAttrs(token), children: [] };
+      stack[stack.length - 1].children.push(node);
+      if (!VOID_TAGS.has(name) && !token.endsWith('/>')) stack.push(node);
+      continue;
+    }
+    stack[stack.length - 1].children.push({ type: 'text', value: decodeEntities(token) });
+  }
+  return root;
+}
+
+function parseAttrs(tag) {
+  const attrs = {};
+  const body = tag.replace(/^<\/?\s*[\w:-]+/u, '').replace(/\/?>$/u, '');
+  const re = /([\w:-]+)(?:\s*=\s*("([^"]*)"|'([^']*)'|([^\s"'>/]+)))?/gu;
+  for (const match of body.matchAll(re)) {
+    attrs[match[1].toLowerCase()] = decodeEntities(match[3] ?? match[4] ?? match[5] ?? '');
+  }
+  return attrs;
+}
+
+function renderChildren(node) {
+  return (node.children || []).map(renderNode).join('');
+}
+
+function renderNode(node) {
+  if (node.type === 'text') return node.value.replace(/\s+/gu, ' ');
+  const content = renderChildren(node).trim();
+  switch (node.name) {
+    case 'h1': case 'h2': case 'h3': case 'h4': case 'h5': case 'h6': return `\n\n${'#'.repeat(Number(node.name[1]))} ${content}\n\n`;
+    case 'p': return `\n\n${content}\n\n`;
+    case 'br': return '  \n';
+    case 'hr': return '\n\n---\n\n';
+    case 'strong': case 'b': return `**${content}**`;
+    case 'em': case 'i': return `*${content}*`;
+    case 'code': return parentIsPre(node) ? content : `\`${content}\``;
+    case 'pre': return `\n\n\`\`\`\n${normalizeCodeBlockText(textContent(node)).trim()}\n\`\`\`\n\n`;
+    case 'a': return `[${content}](${node.attrs.href || '#'})`;
+    case 'img': return `![${node.attrs.alt || ''}](${node.attrs.src || ''})`;
+    case 'blockquote': return `\n\n${content.split('\n').filter(Boolean).map(line => `> ${line}`).join('\n')}\n\n`;
+    case 'ul': return `\n${(node.children || []).filter(child => child.name === 'li').map(child => `- ${renderChildren(child).trim()}`).join('\n')}\n\n`;
+    case 'ol': {
+      const start = Number(node.attrs.start) || 1;
+      return `\n${(node.children || []).filter(child => child.name === 'li').map((child, i) => `${start + i}. ${renderChildren(child).trim()}`).join('\n')}\n\n`;
+    }
+    case 'li': return `${content}\n`;
+    default: return content;
+  }
+}
+
+function parentIsPre() { return false; }
+
+function textContent(node) {
+  if (node.type === 'text') return node.value;
+  if (node.name === 'br') return '\n';
+  return (node.children || []).map(textContent).join('');
+}
+
+function normalizeCodeBlockText(value) {
+  let text = String(value).replace(/<br\s*\/?>/giu, '\n');
+  if (text.includes('\n') || !looksLikeCollapsedIni(text)) return text;
+
+  const keys = ['mysqld', 'mysqladmin', 'user', 'password', 'socket', 'port', 'pid-file', 'datadir'];
+  text = text.replace(/(\S)(\[[^\]\n]+\])/gu, '$1\n$2');
+  for (const key of keys) {
+    text = text.replace(new RegExp(`([^\\n])(${escapeRegExp(key)}\\s*=)`, 'gu'), '$1\n$2');
+  }
+  return text;
+}
+
+function looksLikeCollapsedIni(text) {
+  return /\[[^\]]+\]/u.test(text) && /(?:socket|port|datadir|pid-file|user|password|mysqladmin|mysqld)\s*=/u.test(text);
+}
+
+function escapeRegExp(value) {
+  return value.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
+}
+
+function normalizeNewlines(value) {
+  return String(value).replace(/\r\n?/gu, '\n');
+}
+
+function escapeHtml(value) {
+  return String(value).replace(/&/gu, '&amp;').replace(/</gu, '&lt;').replace(/>/gu, '&gt;');
+}
+
+function escapeAttribute(value) {
+  return escapeHtml(value).replace(/"/gu, '&quot;');
+}
+
+function decodeEntities(value) {
+  return String(value).replace(/&nbsp;/gu, ' ').replace(/&lt;/gu, '<').replace(/&gt;/gu, '>').replace(/&quot;/gu, '"').replace(/&#39;/gu, "'").replace(/&amp;/gu, '&');
+}

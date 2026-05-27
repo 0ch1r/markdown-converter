@@ -1,0 +1,1 @@
+{"scripts":{"start":"node server.js","test":"node --test","cli":"node bin/mdhtml.js"},"bin":{"mdhtml":"./bin/mdhtml.js"},"dependencies":{},"devDependencies":{},"engines":{"node":">=18"},"name":"markdown-converter","version":"1.0.0","description":"Local web and CLI markdown/html converter","type":"module","license":"MIT"}

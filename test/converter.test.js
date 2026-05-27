@@ -1,0 +1,106 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { convert, markdownToHtml, htmlToMarkdown } from '../src/converter.js';
+
+test('markdown to html supports common blocks and inline formatting', () => {
+  const html = markdownToHtml('# Hello\n\nThis is **bold** and [linked](https://example.com).\n\n- One\n- Two');
+  assert.match(html, /<h1>Hello<\/h1>/);
+  assert.match(html, /<strong>bold<\/strong>/);
+  assert.match(html, /<a href="https:\/\/example.com">linked<\/a>/);
+  assert.match(html, /<ul>\n<li>One/);
+  assert.match(html, /<\/li>\n<li>Two/);
+  assert.match(html, /<\/ul>/);
+});
+
+test('html to markdown supports headings, links, and lists', () => {
+  const markdown = htmlToMarkdown('<h2>Hello</h2><p>This is <strong>bold</strong> and <a href="https://example.com">linked</a>.</p><ol><li>One</li><li>Two</li></ol>');
+  assert.match(markdown, /## Hello/);
+  assert.match(markdown, /\*\*bold\*\*/);
+  assert.match(markdown, /\[linked\]\(https:\/\/example.com\)/);
+  assert.match(markdown, /1\. One\n2\. Two/);
+});
+
+test('multiline code blocks keep line breaks in both directions', () => {
+  const markdown = '```js\nconst message = "hello";\nconsole.log(message);\n```';
+  const html = markdownToHtml(markdown);
+  assert.match(html, /<pre class="language-js">const message = "hello";\nconsole\.log\(message\);<\/pre>/);
+
+  const converted = htmlToMarkdown('<pre><code>const message = "hello";\nconsole.log(message);</code></pre>');
+  assert.equal(converted, '```\nconst message = "hello";\nconsole.log(message);\n```');
+});
+
+test('html br tags inside code blocks become markdown code line breaks', () => {
+  const converted = htmlToMarkdown('<pre><code>[mysqld_multi]<br>mysqld = /usr/local/bin/mariadbd-safe<br>mysqladmin = /usr/local/bin/mariadbd-admin</code></pre>');
+  assert.equal(
+    converted,
+    '```\n[mysqld_multi]\nmysqld = /usr/local/bin/mariadbd-safe\nmysqladmin = /usr/local/bin/mariadbd-admin\n```'
+  );
+});
+
+test('literal br markers inside code blocks become markdown code line breaks', () => {
+  const converted = htmlToMarkdown('<pre><code>[mysqld_multi]&lt;br&gt;mysqld = /usr/local/bin/mariadbd-safe&lt;br /&gt;mysqladmin = /usr/local/bin/mariadbd-admin</code></pre>');
+  assert.equal(
+    converted,
+    '```\n[mysqld_multi]\nmysqld = /usr/local/bin/mariadbd-safe\nmysqladmin = /usr/local/bin/mariadbd-admin\n```'
+  );
+});
+
+test('collapsed ini-like code blocks are repaired when break tags are missing', () => {
+  const converted = htmlToMarkdown('<pre><code>[mysqld_multi]mysqld     = /usr/local/bin/mariadbd-safemysqladmin = /usr/local/bin/mariadbd-adminuser       = multi_adminpassword   = multipass[mysqld2]socket     = /tmp/mysql.sock2port       = 3307pid-file   = /usr/local/mysql/var2/hostname.pid2datadir    = /usr/local/mysql/var2</code></pre>');
+  assert.equal(
+    converted,
+    '```\n[mysqld_multi]\nmysqld     = /usr/local/bin/mariadbd-safe\nmysqladmin = /usr/local/bin/mariadbd-admin\nuser       = multi_admin\npassword   = multipass\n[mysqld2]\nsocket     = /tmp/mysql.sock2\nport       = 3307\npid-file   = /usr/local/mysql/var2/hostname.pid2\ndatadir    = /usr/local/mysql/var2\n```'
+  );
+});
+
+test('line breaks render correctly in markdown previews', () => {
+  assert.equal(markdownToHtml('Line one  \nLine two'), '<p>Line one<br>Line two</p>');
+  assert.equal(markdownToHtml('Line one\\\nLine two'), '<p>Line one<br>Line two</p>');
+
+  const markdown = htmlToMarkdown('<p>Line one<br>Line two</p>');
+  assert.equal(markdown, 'Line one  \nLine two');
+  assert.equal(markdownToHtml(markdown), '<p>Line one<br>Line two</p>');
+});
+
+test('double html line breaks become paragraph breaks in markdown previews', () => {
+  const markdown = htmlToMarkdown('<p>Line one<br><br>Line two</p>');
+  assert.equal(markdown, 'Line one  \n  \nLine two');
+  assert.equal(markdownToHtml(markdown), '<p>Line one</p>\n<p>Line two</p>');
+});
+
+test('nested lists in ordered lists convert correctly', () => {
+  const html = markdownToHtml('1. Item 1\n2. Item 2\n  - Bullet point\n    - Deep\n3. Item 3');
+  assert.match(html, /<ol>/);
+  assert.match(html, /<li>Item 2\n<ul>/);
+  assert.match(html, /<li>Bullet point\n<ul>\n<li>Deep/);
+  assert.match(html, /<\/ul>\n<\/li>\n<li>Item 3/);
+  assert.match(html, /<\/ol>/);
+});
+
+test('generic convert rejects unknown directions', () => {
+  assert.throws(() => convert('', { direction: 'pdf-to-docx' }), /Unsupported direction/);
+});
+
+test('cli uses the shared converter', async () => {
+  const { stdout } = await runCli(['bin/mdhtml.js', '--from', 'markdown'], '# CLI');
+  assert.equal(stdout.trim(), '<h1>CLI</h1>');
+});
+
+function runCli(args, input) {
+  return new Promise((resolve, reject) => {
+    const child = spawn('node', args, { cwd: process.cwd() });
+    let stdout = '';
+    let stderr = '';
+    child.stdout.setEncoding('utf8');
+    child.stderr.setEncoding('utf8');
+    child.stdout.on('data', chunk => stdout += chunk);
+    child.stderr.on('data', chunk => stderr += chunk);
+    child.on('error', reject);
+    child.on('close', code => {
+      if (code) reject(new Error(stderr || `CLI exited with code ${code}`));
+      else resolve({ stdout, stderr });
+    });
+    child.stdin.end(input);
+  });
+}

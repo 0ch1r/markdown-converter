@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Markdown Converter | Modern Workspace</title>
+  <link rel="stylesheet" href="/styles.css">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <script src="https://unpkg.com/lucide@latest"></script>
+</head>
+<body class="layout-split">
+  <main class="shell">
+    <header class="hero">
+      <p class="eyebrow">Local Workspace</p>
+      <h1>Markdown Converter</h1>
+      <p>A professional-grade environment for converting between Markdown and HTML with real-time previews.</p>
+    </header>
+
+    <nav class="toolbar" aria-label="Controls">
+      <div class="toolbar-group">
+        <label for="direction">Direction</label>
+        <select id="direction">
+          <option value="markdown-to-html">Markdown → HTML</option>
+          <option value="html-to-markdown">HTML → Markdown</option>
+        </select>
+      </div>
+
+      <div class="toolbar-group">
+        <button id="swap" title="Swap Direction">
+          <i data-lucide="repeat"></i>
+          <span>Swap</span>
+        </button>
+        <button id="sample" title="Load Sample">
+          <i data-lucide="file-text"></i>
+          <span>Sample</span>
+        </button>
+        <button id="clear" title="Clear All">
+          <i data-lucide="trash-2"></i>
+          <span>Clear</span>
+        </button>
+      </div>
+
+      <div class="toolbar-group" style="margin-left: auto;">
+        <button id="theme-toggle" title="Toggle Theme">
+          <i data-lucide="moon"></i>
+        </button>
+        <button id="layout-toggle" title="Toggle Layout">
+          <i data-lucide="columns"></i>
+          <span id="layout-label">Split View</span>
+        </button>
+      </div>
+    </nav>
+
+    <div class="workspace-container">
+      <section class="workspace">
+        <article class="panel">
+          <header class="panel-header">
+            <h2 id="inputTitle">Raw Markdown</h2>
+            <div class="panel-actions">
+              <span id="inputMeta" class="meta">Source</span>
+            </div>
+          </header>
+          <textarea id="input" spellcheck="false" placeholder="Enter content here..."></textarea>
+        </article>
+
+        <article class="panel">
+          <header class="panel-header">
+            <h2 id="outputTitle">Raw HTML</h2>
+            <div class="panel-actions">
+              <button class="icon-button" id="copy-output" title="Copy to clipboard">
+                <i data-lucide="copy"></i>
+              </button>
+            </div>
+          </header>
+          <textarea id="output" readonly spellcheck="false" placeholder="Generated output..."></textarea>
+        </article>
+      </section>
+
+      <section class="preview-grid">
+        <article class="panel">
+          <header class="panel-header">
+            <h2 id="inputPreviewTitle">Markdown Preview</h2>
+            <span class="meta">Rendered Input</span>
+          </header>
+          <div id="inputPreview" class="preview"></div>
+        </article>
+
+        <article class="panel">
+          <header class="panel-header">
+            <h2 id="outputPreviewTitle">HTML Preview</h2>
+            <div class="panel-actions">
+               <span class="meta">Rendered Output</span>
+            </div>
+          </header>
+          <div id="outputPreview" class="preview"></div>
+        </article>
+      </section>
+    </div>
+  </main>
+  <script type="module" src="/app.js"></script>
+  <script>
+    // Initialize Lucide icons
+    lucide.createIcons();
+  </script>
+</body>
+</html>
