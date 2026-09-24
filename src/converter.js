@@ -47,7 +47,8 @@ export function markdownToHtml(markdown) {
     }
   };
 
-  for (const rawLine of lines) {
+  for (let lineIndex = 0; lineIndex < lines.length; lineIndex++) {
+    const rawLine = lines[lineIndex];
     const line = rawLine.replace(/\s+$/u, '');
     const hasHardBreak = /(?: {2,}|\\)$/u.test(rawLine);
     const fence = line.match(/^```\s*([\w-]+)?\s*$/u);
@@ -85,6 +86,19 @@ export function markdownToHtml(markdown) {
     if (quoteLine) {
       closeParagraph(); closeList();
       quote.push(quoteLine[1]);
+      continue;
+    }
+    if (line.includes('|') && isTableSeparatorLine(lines[lineIndex + 1])) {
+      closeParagraph(); closeList(); closeQuote();
+      const headerCells = splitTableRow(line);
+      const aligns = splitTableRow(lines[lineIndex + 1]).map(cellAlign);
+      lineIndex++;
+      const rows = [];
+      while (lineIndex + 1 < lines.length && lines[lineIndex + 1].trim() && lines[lineIndex + 1].includes('|')) {
+        lineIndex++;
+        rows.push(splitTableRow(lines[lineIndex]));
+      }
+      html.push(renderTable(headerCells, aligns, rows));
       continue;
     }
     const listItem = line.match(/^(\s*)([-*+]|\d+[.)])\s+(.+)$/u);
@@ -187,6 +201,55 @@ export function htmlToMarkdown(html) {
   return renderChildren(root).replace(/\n{3,}/gu, '\n\n').trim();
 }
 
+function splitTableRow(line) {
+  let s = line.trim();
+  if (s.startsWith('|')) s = s.slice(1);
+  if (s.endsWith('|') && !s.endsWith('\\|')) s = s.slice(0, -1);
+  const cells = [];
+  let current = '';
+  for (let i = 0; i < s.length; i++) {
+    const ch = s[i];
+    if (ch === '\\' && s[i + 1] === '|') {
+      current += '|';
+      i++;
+      continue;
+    }
+    if (ch === '|') {
+      cells.push(current.trim());
+      current = '';
+      continue;
+    }
+    current += ch;
+  }
+  cells.push(current.trim());
+  return cells;
+}
+
+function isTableSeparatorLine(line) {
+  if (line === undefined || !line.includes('|') && !line.includes('-')) return false;
+  const cells = splitTableRow(line);
+  if (!cells.length) return false;
+  return cells.every((cell) => /^:?-+:?$/u.test(cell));
+}
+
+function cellAlign(cell) {
+  const left = cell.startsWith(':');
+  const right = cell.endsWith(':');
+  if (left && right) return 'center';
+  if (right) return 'right';
+  if (left) return 'left';
+  return null;
+}
+
+function renderTable(headerCells, aligns, rows) {
+  const alignAttr = (index) => (aligns[index] ? ` style="text-align:${aligns[index]}"` : '');
+  const headHtml = `<tr>${headerCells.map((cell, i) => `<th${alignAttr(i)}>${inlineMarkdown(cell)}</th>`).join('')}</tr>`;
+  const bodyHtml = rows
+    .map((row) => `<tr>${row.map((cell, i) => `<td${alignAttr(i)}>${inlineMarkdown(cell)}</td>`).join('')}</tr>`)
+    .join('\n');
+  return `<table>\n<thead>\n${headHtml}\n</thead>\n<tbody>\n${bodyHtml}\n</tbody>\n</table>`;
+}
+
 function inlineMarkdown(text) {
   const tokens = [];
   let escaped = escapeHtml(text).replace(/`([^`]+)`/gu, (_, code) => stash(tokens, `<code>${code}</code>`));
@@ -268,11 +331,38 @@ function renderNode(node) {
       return `\n${(node.children || []).filter(child => child.name === 'li').map((child, i) => `${start + i}. ${renderChildren(child).trim()}`).join('\n')}\n\n`;
     }
     case 'li': return `${content}\n`;
+    case 'table': return `\n\n${renderTableMarkdown(node)}\n\n`;
+    case 'thead': case 'tbody': case 'tr': case 'th': case 'td': return content;
     default: return content;
   }
 }
 
 function parentIsPre() { return false; }
+
+function renderTableMarkdown(table) {
+  const rows = [];
+  const collectRows = (node) => {
+    for (const child of node.children || []) {
+      if (child.name === 'tr') rows.push(child);
+      else if (child.name === 'thead' || child.name === 'tbody' || child.name === 'tfoot') collectRows(child);
+    }
+  };
+  collectRows(table);
+  if (!rows.length) return '';
+
+  const cellText = (cell) => renderChildren(cell).trim().replace(/\|/gu, '\\|').replace(/\s*\n\s*/gu, ' ');
+  const toCells = (row) => (row.children || []).filter((child) => child.name === 'th' || child.name === 'td').map(cellText);
+
+  const header = toCells(rows[0]);
+  const bodyRows = rows.slice(1).map(toCells);
+  const colCount = header.length;
+
+  const headerLine = `| ${header.join(' | ')} |`;
+  const separatorLine = `|${Array.from({ length: colCount }, () => ' --- ').join('|')}|`;
+  const bodyLines = bodyRows.map((row) => `| ${Array.from({ length: colCount }, (_, i) => row[i] || '').join(' | ')} |`);
+
+  return [headerLine, separatorLine, ...bodyLines].join('\n');
+}
 
 function textContent(node) {
   if (node.type === 'text') return node.value;

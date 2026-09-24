@@ -78,6 +78,35 @@ test('nested lists in ordered lists convert correctly', () => {
   assert.match(html, /<\/ol>/);
 });
 
+test('markdown tables convert to html tables', () => {
+  const markdown = [
+    'Affected vs. fixed versions:',
+    '',
+    '| Series | Affected (bug present) | Fixed |',
+    '|---|---|---|',
+    '| 8.4 | 8.4.0 – 8.4.8 | 8.4.10 and later |',
+    '| 9.x | 9.0 – 9.6 | 9.7.1 and later |',
+  ].join('\n');
+  const html = markdownToHtml(markdown);
+  assert.match(html, /<p>Affected vs\. fixed versions:<\/p>/);
+  assert.match(html, /<table>/);
+  assert.match(html, /<th>Series<\/th><th>Affected \(bug present\)<\/th><th>Fixed<\/th>/);
+  assert.match(html, /<td>8\.4<\/td><td>8\.4\.0 – 8\.4\.8<\/td><td>8\.4\.10 and later<\/td>/);
+  assert.match(html, /<td>9\.x<\/td><td>9\.0 – 9\.6<\/td><td>9\.7\.1 and later<\/td>/);
+  assert.match(html, /<\/table>/);
+});
+
+test('markdown table alignment markers become text-align styles', () => {
+  const html = markdownToHtml('| A | B | C |\n|:---|---:|:---:|\n| 1 | 2 | 3 |');
+  assert.match(html, /<th style="text-align:left">A<\/th><th style="text-align:right">B<\/th><th style="text-align:center">C<\/th>/);
+  assert.match(html, /<td style="text-align:left">1<\/td><td style="text-align:right">2<\/td><td style="text-align:center">3<\/td>/);
+});
+
+test('html tables convert back to markdown tables', () => {
+  const markdown = htmlToMarkdown('<table><thead><tr><th>Series</th><th>Fixed</th></tr></thead><tbody><tr><td>8.4</td><td>8.4.10</td></tr></tbody></table>');
+  assert.equal(markdown, '| Series | Fixed |\n| --- | --- |\n| 8.4 | 8.4.10 |');
+});
+
 test('generic convert rejects unknown directions', () => {
   assert.throws(() => convert('', { direction: 'pdf-to-docx' }), /Unsupported direction/);
 });
