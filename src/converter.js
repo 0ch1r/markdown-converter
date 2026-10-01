@@ -253,10 +253,10 @@ function renderTable(headerCells, aligns, rows) {
 function inlineMarkdown(text) {
   const tokens = [];
   let escaped = escapeHtml(text).replace(/`([^`]+)`/gu, (_, code) => stash(tokens, `<code>${code}</code>`));
-  escaped = escaped.replace(/!\[([^\]]*)\]\(([^)\s]+)(?:\s+"([^"]*)")?\)/gu, (_, alt, src, title) => `<img src="${escapeAttribute(src)}" alt="${escapeAttribute(alt)}"${title ? ` title="${escapeAttribute(title)}"` : ''}>`);
-  escaped = escaped.replace(/\[([^\]]+)\]\(([^)\s]+)(?:\s+"([^"]*)")?\)/gu, (_, label, href, title) => `<a href="${escapeAttribute(href)}"${title ? ` title="${escapeAttribute(title)}"` : ''}>${label}</a>`);
-  escaped = escaped.replace(/\*\*([^*]+)\*\*/gu, '<strong>$1</strong>').replace(/__([^_]+)__/gu, '<strong>$1</strong>');
-  escaped = escaped.replace(/\*([^*]+)\*/gu, '<em>$1</em>').replace(/_([^_]+)_/gu, '<em>$1</em>');
+  escaped = escaped.replace(/!\[([^\]]*)\]\(([^)\s]+)(?:\s+"([^"]*)")?\)/gu, (_, alt, src, title) => stash(tokens, `<img src="${escapeUrl(src)}" alt="${escapeQuotes(alt)}"${title ? ` title="${escapeQuotes(title)}"` : ''}>`));
+  escaped = escaped.replace(/\[([^\]]+)\]\(([^)\s]+)(?:\s+"([^"]*)")?\)/gu, (_, label, href, title) => `${stash(tokens, `<a href="${escapeUrl(href)}"${title ? ` title="${escapeQuotes(title)}"` : ''}>`)}${label}${stash(tokens, '</a>')}`);
+  escaped = escaped.replace(/\*\*([^*]+)\*\*/gu, '<strong>$1</strong>').replace(/(^|[^\w])__([^_]+)__(?!\w)/gu, '$1<strong>$2</strong>');
+  escaped = escaped.replace(/\*([^*]+)\*/gu, '<em>$1</em>').replace(/(^|[^\w])_([^_]+)_(?!\w)/gu, '$1<em>$2</em>');
   return escaped.replace(/\u0000(\d+)\u0000/gu, (_, i) => tokens[Number(i)]);
 }
 
@@ -396,6 +396,16 @@ function normalizeNewlines(value) {
 
 function escapeHtml(value) {
   return String(value).replace(/&/gu, '&amp;').replace(/</gu, '&lt;').replace(/>/gu, '&gt;');
+}
+
+// For values from text that escapeHtml has already processed (avoids double-escaping &)
+function escapeQuotes(value) {
+  return String(value).replace(/"/gu, '&quot;');
+}
+
+// URLs keep a literal & so the output can be pasted into tools that don't decode entities
+function escapeUrl(value) {
+  return escapeQuotes(String(value).replace(/&amp;/gu, '&'));
 }
 
 function escapeAttribute(value) {

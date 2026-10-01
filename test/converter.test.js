@@ -133,3 +133,20 @@ function runCli(args, input) {
     child.stdin.end(input);
   });
 }
+
+test('underscores in link URLs and snake_case words are not treated as emphasis', () => {
+  const html = markdownToHtml('[doc](https://example.com/a_b_c) and [x](https://e.com/_x_ "t_t_t") my_var_name and _em_ and ![i](/p_q_r.png)');
+  assert.match(html, /<a href="https:\/\/example.com\/a_b_c">doc<\/a>/);
+  assert.match(html, /<a href="https:\/\/e.com\/_x_" title="t_t_t">x<\/a>/);
+  assert.match(html, /my_var_name/);
+  assert.match(html, /<em>em<\/em>/);
+  assert.match(html, /<img src="\/p_q_r.png"/);
+});
+
+test('URLs keep a literal ampersand', () => {
+  const html = markdownToHtml('[q](https://e.com/?a=1&b=2 "x & y") ![i](/p.png?w=1&h=2) a & b');
+  assert.match(html, /<a href="https:\/\/e.com\/\?a=1&b=2" title="x &amp; y">q<\/a>/);
+  assert.match(html, /<img src="\/p.png\?w=1&h=2"/);
+  assert.match(html, /a &amp; b/);
+  assert.doesNotMatch(html, /&amp;amp;/);
+});
